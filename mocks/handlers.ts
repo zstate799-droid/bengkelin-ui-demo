@@ -23,7 +23,7 @@ import type {
   WorkshopDetail,
   WorkshopFilter,
 } from "@/types";
-import { CATEGORIES, DEMO_PASSWORD, DEMO_USER, MECHANICS, SERVICES, WORKSHOPS } from "./data";
+import { CATEGORIES, DEMO_PASSWORD, DEMO_USER, MECHANICS, SERVICES, WORKSHOPS } from "@/lib/catalog/data";
 import { mockDb } from "./db";
 import { addEvent, advanceBooking, MOCK_TRANSITION_MS, withPayment } from "./lifecycle";
 

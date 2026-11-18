@@ -108,7 +108,8 @@ export interface PaymentInfo {
   paymentUrl: string | null;
   expiresAt: string;
   paidAt: string | null;
-  paymentChannel: PaymentChannel | null;
+  /** Our channel id (BCA_VA, QRIS, OVO, …) or a raw engine channel name. */
+  paymentChannel: string | null;
   holdUntil: string | null;
   refundAmount: number | null;
   needsReview: boolean;

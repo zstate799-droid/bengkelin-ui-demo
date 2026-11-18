@@ -61,8 +61,12 @@ export const PAYMENT_CHANNELS: { id: PaymentChannel; name: string; group: "Virtu
   { id: "DANA", name: "DANA", group: "E-Wallet" },
 ];
 
-export function channelName(id: PaymentChannel | null): string {
-  return PAYMENT_CHANNELS.find((c) => c.id === id)?.name ?? "-";
+export function channelName(id: string | null): string {
+  if (!id) return "-";
+  const known = PAYMENT_CHANNELS.find((c) => c.id === id)?.name;
+  if (known) return known;
+  // Raw engine channel, e.g. "PERMATA_VA" → "PERMATA Virtual Account", "SHOPEEPAY" → "SHOPEEPAY"
+  return id.endsWith("_VA") ? `${id.slice(0, -3)} Virtual Account` : id.replace(/_/g, " ");
 }
 
 /**

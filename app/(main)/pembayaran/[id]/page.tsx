@@ -23,7 +23,7 @@ function PaymentStatusView() {
   const params = useSearchParams();
   const router = useRouter();
   const hasil = params.get("hasil");
-  const { data: b, isLoading, isError, refetch, isFetching } = usePaymentStatus(id);
+  const { data: b, isLoading, isError, refetch, isFetching } = usePaymentStatus(id, hasil);
   const now = useNow();
 
   if (isLoading) return <Hero tone="muted" icon={<Loader2 className="size-10 animate-spin" />} title="Memuat status pembayaran…" />;
@@ -45,7 +45,12 @@ function PaymentStatusView() {
       Lihat detail pesanan
     </Button>
   );
-  const continuePay = () => p.paymentUrl && router.push(p.paymentUrl);
+  // Real mode: Xendit checkout (absolute URL). Mock mode: internal simulated page.
+  const continuePay = () => {
+    if (!p.paymentUrl) return router.push(`/checkout/${b.id}`);
+    if (/^https?:\/\//.test(p.paymentUrl)) window.location.assign(p.paymentUrl);
+    else router.push(p.paymentUrl);
+  };
 
   // Paid (or already further along).
   if (["HELD", "PAID", "RELEASING", "RELEASED", "DISPUTED"].includes(p.status)) {

@@ -1,184 +1,147 @@
 # Deploy ke Vercel + Integrasi ke Zerostate Payment Engine
 
-Dokumen ini punya dua bagian:
-
-- **Bagian A — Deploy demo (bisa sekarang).** Web berjalan penuh dengan mock, tanpa backend.
-- **Bagian B — Integrasi ke Payment Engine.** Pembayaran sungguhan (Xendit test mode) lewat engine Anda.
-  Bagian ini butuh **lapisan server Bengkelin** yang **belum dibuat**; langkah dan isinya dijelaskan di bawah.
+- **Bagian A — Mode demo (mock).** Tanpa backend, tanpa database. Cocok untuk presentasi UI.
+- **Bagian B — Mode API asli.** Booking & pembayaran lewat server Bengkelin (Route Handler `app/api/*`
+  di repo ini) → Payment Engine Anda → Xendit test mode. **Sudah diimplementasikan.**
 
 ---
 
-## Aturan penting sebelum mulai
+## Aturan penting
 
-1. **API key engine tidak boleh ada di browser.** Semua env yang diawali `NEXT_PUBLIC_` ikut terkirim ke
-   browser dan bisa dibaca siapa pun. Jadi `PAYMENT_ENGINE_API_KEY` **tidak boleh** diberi awalan
-   `NEXT_PUBLIC_` dan tidak boleh dipanggil dari komponen React.
-2. Yang memanggil engine harus kode **server**: backend Bengkelin terpisah, atau Route Handler Next.js
-   (`app/api/**/route.ts`) yang berjalan sebagai serverless function di Vercel.
-3. Engine harus bisa dijangkau dari internet (Vercel tidak bisa mengakses `localhost` di PC Anda):
-   pakai domain ngrok tetap (`docs/SELF_HOSTING.md` / `docs/NGROK.md` di repo engine) atau Render.
-
----
-
-## Bagian A — Deploy demo ke Vercel (mode mock)
-
-### A1. Persiapan
-- Repo sudah ada di GitHub: `zstate799-droid/bengkelin-ui-demo` (branch `main`).
-- Akun Vercel: daftar di [vercel.com](https://vercel.com) dengan **Continue with GitHub**.
-
-### A2. Import project
-1. Vercel Dashboard → **Add New… → Project**.
-2. Pada daftar repo, klik **Import** di `bengkelin-ui-demo`.
-   Jika repo tidak muncul: **Adjust GitHub App Permissions** → beri akses ke repo tersebut.
-3. Pengaturan (biasanya terdeteksi otomatis):
-   | Field | Nilai |
-   |---|---|
-   | Framework Preset | Next.js |
-   | Root Directory | `./` |
-   | Build Command | `npm run build` (default) |
-   | Install Command | `npm install` (default) |
-   | Node.js Version (Settings → General) | 20.x atau lebih baru |
-
-### A3. Environment variables (Settings → Environment Variables, centang Production + Preview)
-| Nama | Nilai |
-|---|---|
-| `NEXT_PUBLIC_API_MODE` | `mock` |
-| `NEXT_PUBLIC_DEMO_PANEL` | `true` |
-| `NEXT_PUBLIC_MOCK_PAYMENT_EXPIRY_SECONDS` | `900` |
-| `NEXT_PUBLIC_MOCK_WEBHOOK_DELAY_MS` | `4000` |
-
-Semuanya opsional (nilai di atas sama dengan default).
-
-### A4. Deploy & cek
-1. Klik **Deploy** (± 1–2 menit). Hasilnya URL seperti `https://bengkelin-ui-demo.vercel.app`.
-2. Buka URL → login akun demo `rina@demo.bengkelin.id` / `demo1234` → jalankan skenario di `README.md`.
-3. Setiap `git push` ke `main` otomatis deploy ulang; push ke branch lain menghasilkan **Preview URL**.
-
-> Data demo tersimpan di `localStorage` browser masing-masing penonton, jadi tiap perangkat punya data sendiri.
-> Gunakan **Reset data demo** sebelum presentasi.
+1. **API key engine hanya ada di server.** Env `PAYMENT_ENGINE_*` dan `DATABASE_URL` **tidak boleh** diberi
+   awalan `NEXT_PUBLIC_` (awalan itu membuat nilainya terkirim ke browser).
+2. Browser hanya memanggil `/api/*` milik aplikasi ini; Route Handler (serverless function di Vercel) yang
+   memanggil engine dengan `X-Api-Key` dan menerima event engine.
+3. Engine harus bisa dijangkau dari internet — Vercel tidak bisa mengakses `localhost` PC Anda. Pakai domain
+   ngrok tetap (repo engine: `docs/SELF_HOSTING.md`, `docs/NGROK.md`) atau Render (`docs/DEPLOY.md`).
 
 ---
 
-## Bagian B — Integrasi ke Payment Engine
+## Bagian A — Deploy demo (mode mock)
 
-### B0. Gambaran
+1. [vercel.com](https://vercel.com) → **Continue with GitHub**.
+2. **Add New… → Project** → **Import** repo `bengkelin-ui-demo`
+   (jika tidak muncul: *Adjust GitHub App Permissions* → beri akses ke repo).
+3. Framework Preset **Next.js**, Root Directory `./`, Build/Install command default.
+4. Environment variables: tidak wajib (default = mode mock). Boleh isi `NEXT_PUBLIC_API_MODE=mock`.
+5. **Deploy** → buka `https://<project>.vercel.app` → login akun demo `rina@demo.bengkelin.id` / `demo1234`.
+
+Data mock tersimpan di `localStorage` browser masing-masing penonton. Setiap `git push` ke `main` deploy ulang otomatis.
+
+---
+
+## Bagian B — Mode API asli (integrasi Payment Engine)
+
+### Arsitektur
 
 ```
-Browser (Vercel)                 Server Bengkelin                        Payment Engine (PC+ngrok / Render)
-────────────────                 ───────────────────                     ──────────────────────────────────
-klik "Bayar"  ── POST /api/bookings/{id}/pay ──► POST /api/v1/orders  ──►  buat invoice Xendit
-              ◄── { payment_url } ─────────────◄── payment_url
-redirect ke Xendit ─► user bayar ─► Xendit webhook ─────────────────────►  order HELD
-                                 ◄── POST /api/payment-events (HMAC) ──── event order.paid
-halaman status ── GET /api/bookings/{id}/payment (polling) ──► baca DB
+Browser ──/api/bookings/{id}/pay──► Route Handler (Vercel) ──X-Api-Key──► Payment Engine ──► Xendit
+   ▲                                   │  ▲                                    │
+   │ polling /api/bookings/{id}/payment│  └── POST /api/payment-events (HMAC) ─┘  event order.*
+   └───────────────────────────────────┘
+        Database Bengkelin (Neon Postgres): bookings, vehicles, workshop_partners, processed_events
 ```
 
-"Server Bengkelin" bisa berupa:
-
-| Opsi | Cocok untuk | Catatan |
+| Endpoint aplikasi | Fungsi | Panggilan ke engine |
 |---|---|---|
-| **1. Route Handler Next.js di Vercel (disarankan untuk demo)** | Satu repo, satu deploy | Butuh database untuk menyimpan booking (mis. Neon/Supabase Postgres gratis via Vercel Marketplace) |
-| 2. Backend Bengkelin terpisah (Node/Laravel/Spring) | Produk sungguhan | Frontend cukup isi `NEXT_PUBLIC_API_BASE_URL` ke backend itu |
-
-Langkah di bawah memakai **Opsi 1**.
+| `GET/POST /api/vehicles`, `DELETE /api/vehicles/{id}` | Kendaraan user | — |
+| `GET/POST /api/bookings`, `GET /api/bookings/{id}` | Booking (detail ikut menyegarkan status dari engine) | `GET /api/v1/orders/{id}` |
+| `POST /api/bookings/{id}/pay` | Buat tagihan, kembalikan `payment_url`; mitra bengkel didaftarkan otomatis saat pertama kali | `POST /api/v1/partners`, `POST /api/v1/orders` (Idempotency-Key disimpan di booking) |
+| `GET /api/bookings/{id}/payment?hasil=` | Status untuk halaman pembayaran; jika masih PENDING > 1 menit setelah redirect sukses → sync | `GET /orders/{id}`, `POST /orders/{id}/sync` |
+| `POST /api/bookings/{id}/cancel` · `/confirm` · `/disputes` | Batal+refund · pesanan diterima · komplain | `/cancel` · `/confirm` · `/disputes` |
+| `POST /api/payment-events` | Penerima event engine: verifikasi HMAC, tolak timestamp > 300 dtk, idempotent per `event_id` | `GET /orders/{id}` (ambil snapshot terbaru) |
+| `POST /api/demo/bookings/{id}/{start\|complete\|resolve-release\|resolve-refund}` | [SIMULATED] aksi bengkel & admin | `/complete`, `/disputes/resolve` |
+| `GET /api/health` | Cek database & koneksi engine (tanpa membuka secret) | `/actuator/health/liveness` |
 
 ### B1. Jalankan engine dengan URL publik
-Ikuti repo engine:
-- PC + ngrok: `docs/SELF_HOSTING.md` → `.\scripts\server.ps1 start` → catat URL `https://<domain>.ngrok-free.dev`.
-- Atau Render: `docs/DEPLOY.md` → URL `https://<nama>.onrender.com`.
+- PC + ngrok: repo engine → `.\scripts\server.ps1 start` → `status` → catat `https://<domain>.ngrok-free.dev`.
+- Atau Render: `https://<nama>.onrender.com`.
 
-Cek: `GET <ENGINE_URL>/actuator/health` → `{"status":"UP"}`.
-
-Selama demo, PC (dan ngrok) harus menyala; jika mati, pembayaran di Vercel gagal.
+Cek di browser: `<ENGINE_URL>/actuator/health` → `{"status":"UP"}`.
+Selama demo, PC dan ngrok harus tetap menyala.
 
 ### B2. Daftarkan Bengkelin sebagai client di engine
-Tambahkan di `.env` engine (atau Environment di Render), lalu restart engine:
+Di `.env` engine (atau Environment Render), lalu restart engine:
 
 ```env
 PAYMENT_CLIENTS=marketplace,bengkelin
 CLIENT_BENGKELIN_API_KEY=<string acak ≥ 32 karakter>
 CLIENT_BENGKELIN_WEBHOOK_URL=https://<project>.vercel.app/api/payment-events
 CLIENT_BENGKELIN_WEBHOOK_SECRET=<string acak lain>
-CLIENT_BENGKELIN_SUCCESS_REDIRECT_URL=https://<project>.vercel.app/pesanan
-CLIENT_BENGKELIN_FAILURE_REDIRECT_URL=https://<project>.vercel.app/pesanan
 ```
 
-Buat string acak di PowerShell:
+String acak (PowerShell):
 ```powershell
 [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
 ```
 
-Redirect per order sebaiknya diisi oleh server Bengkelin saat membuat order:
-`success_redirect_url = https://<project>.vercel.app/pembayaran/<bookingId>?hasil=sukses`,
-`failure_redirect_url = https://<project>.vercel.app/pembayaran/<bookingId>?hasil=gagal`
-(halaman ini sudah ada dan sudah melakukan polling status).
+- Redirect sukses/gagal **tidak perlu** diisi di engine: server Bengkelin mengirim
+  `success_redirect_url = https://<project>.vercel.app/pembayaran/<bookingId>?hasil=sukses` (dan `hasil=gagal`) per order.
+- Opsional: aturan biaya `POST /api/v1/fee-rules` dengan API key `bengkelin`, mis.
+  `{ "fee_kind": "CUSTOMER_SERVICE_FEE", "percent": 2, "flat_amount": 1000 }`. Tanpa aturan, biaya layanan = Rp0
+  (preview di checkout tetap tampil, nominal akhir mengikuti engine).
+- Webhook Xendit (Invoices paid/expired) harus mengarah ke `<ENGINE_URL>/webhooks/xendit/invoice`.
 
-Untuk pembayaran sungguhan (Xendit test mode): `PAYMENT_DEFAULT_PROVIDER=XENDIT`, dan pastikan webhook
-Xendit (Invoices paid/expired) mengarah ke `<ENGINE_URL>/webhooks/xendit/invoice`.
+> Mitra bengkel (`partner_id`) **tidak perlu didaftarkan manual**: server mendaftarkannya otomatis
+> (`external_ref` = id bengkel, mis. `ws-jaya-motor`) saat bengkel itu pertama kali menerima pembayaran.
 
-### B3. Daftarkan bengkel sebagai partner (sekali per bengkel)
-Setiap order engine butuh `partner_id`. Daftarkan 6 bengkel demo (id ada di `mocks/data.ts`) lewat Postman
-collection engine atau curl:
+### B3. Buat database di Vercel
+Project → **Storage → Create Database → Neon (Postgres)** → *Connect* ke project (Production + Preview).
+Vercel menambahkan `DATABASE_URL` otomatis. Tabel dibuat otomatis saat request pertama (`CREATE TABLE IF NOT EXISTS`).
 
-```bash
-curl -X POST <ENGINE_URL>/api/v1/partners \
-  -H "X-Api-Key: <CLIENT_BENGKELIN_API_KEY>" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{"external_ref":"ws-jaya-motor","display_name":"Bengkel Jaya Motor","email":"jayamotor@demo.bengkelin.id"}'
-```
+### B4. Environment variables di Vercel
+*Settings → Environment Variables* (centang Production, dan Preview bila perlu):
 
-Catat `partner_id` tiap bengkel (disimpan di DB Bengkelin, kolom `engine_partner_id`).
-Order tetap bisa dibuat & dibayar walau sub-account Xendit belum aktif; hanya *release* dana yang menunggu.
-
-### B4. Siapkan database
-Vercel → project → **Storage → Create Database → Neon (Postgres)** → hubungkan ke project.
-Vercel otomatis menambahkan env `DATABASE_URL`. Tabel minimal: `bookings` (data booking + `engine_order_id`,
-`idem_key_pay`, status pembayaran), `vehicles`, `workshop_partners`, `processed_events`.
-
-### B5. Kode yang perlu ditambahkan di repo ini (BELUM ADA)
-| File | Fungsi | Panggilan ke engine |
+| Nama | Nilai | Rahasia |
 |---|---|---|
-| `lib/server/engine.ts` | Klien engine (server-only): header `X-Api-Key`, `Idempotency-Key`, timeout | — |
-| `app/api/bookings/route.ts` | `GET` daftar, `POST` buat booking | — |
-| `app/api/bookings/[id]/route.ts` | Detail booking | — |
-| `app/api/bookings/[id]/pay/route.ts` | Buat tagihan, kembalikan `payment_url` | `POST /api/v1/orders` |
-| `app/api/bookings/[id]/payment/route.ts` | Status untuk polling; jika PENDING > 1 menit setelah redirect → sync | `POST /api/v1/orders/{id}/sync` |
-| `app/api/bookings/[id]/cancel/route.ts` | Batal + refund | `POST /api/v1/orders/{id}/cancel` |
-| `app/api/bookings/[id]/confirm/route.ts` | Pesanan diterima | `POST /api/v1/orders/{id}/confirm` |
-| `app/api/bookings/[id]/disputes/route.ts` | Komplain | `POST /api/v1/orders/{id}/disputes` |
-| `app/api/payment-events/route.ts` | Penerima event engine: verifikasi `X-Signature` (HMAC-SHA256 atas `X-Timestamp + "." + rawBody`), tolak jika selisih waktu > 300 dtk, idempotent per `event_id`, update status booking | — |
-| `services/*-service.ts` | Ganti `= mockXxx` dengan `apiRequest()` ke `/api/...` | — |
-
-Detail kontrak dan pemetaan status ada di `docs/DEMO_API_STATUS.md`. Contoh verifikasi signature ada di
-Panduan Integrasi engine bab 9.2. Katalog bengkel boleh tetap memakai data statis untuk demo.
-
-### B6. Environment variables tambahan di Vercel
-| Nama | Nilai | Rahasia? |
-|---|---|---|
-| `PAYMENT_ENGINE_URL` | `https://<domain>.ngrok-free.dev` atau `https://<nama>.onrender.com` | tidak |
-| `PAYMENT_ENGINE_API_KEY` | sama dengan `CLIENT_BENGKELIN_API_KEY` | **ya** — tanpa `NEXT_PUBLIC_` |
-| `PAYMENT_ENGINE_WEBHOOK_SECRET` | sama dengan `CLIENT_BENGKELIN_WEBHOOK_SECRET` | **ya** |
+| `NEXT_PUBLIC_API_MODE` | `real` | — |
+| `PAYMENT_ENGINE_URL` | `https://<domain>.ngrok-free.dev` / `https://<nama>.onrender.com` (tanpa `/` di akhir) | — |
+| `PAYMENT_ENGINE_API_KEY` | = `CLIENT_BENGKELIN_API_KEY` | **ya** |
+| `PAYMENT_ENGINE_WEBHOOK_SECRET` | = `CLIENT_BENGKELIN_WEBHOOK_SECRET` | **ya** |
 | `DATABASE_URL` | otomatis dari Neon | **ya** |
-| `NEXT_PUBLIC_API_MODE` | `real` | tidak |
-| `NEXT_PUBLIC_API_BASE_URL` | kosongkan (memakai `/api` di domain yang sama) | tidak |
-| `NEXT_PUBLIC_DEMO_PANEL` | `false` (atau `true` jika masih butuh kontrol "bengkel mulai/selesai") | tidak |
+| `APP_BASE_URL` | `https://<project>.vercel.app` (disarankan; dipakai untuk redirect dari Xendit) | — |
+| `PAYMENT_EXPIRES_IN_SECONDS` | `3600` (batas bayar 1 jam) | — |
+| `NEXT_PUBLIC_DEMO_PANEL` | `true` (tombol simulasi bengkel/admin) atau `false` | — |
+| `DEMO_ACTIONS_ENABLED` | `true` / `false` (mematikan endpoint `/api/demo/*`) | — |
 
-Setelah mengubah env: **Deployments → … → Redeploy** (env baru hanya dipakai di deploy berikutnya).
+`NEXT_PUBLIC_*` dibaca saat build → setelah mengubahnya: **Deployments → … → Redeploy**.
 
-### B7. Uji end-to-end
-1. Buat booking di URL Vercel → **Bayar sekarang** → harus diarahkan ke halaman Xendit (test mode).
-2. Bayar dengan simulasi Xendit test → kembali ke `/pembayaran/<id>?hasil=sukses`.
-3. Halaman menampilkan *Memverifikasi…* lalu *Pembayaran berhasil* setelah event `order.paid` masuk.
-4. Cek log: engine (event terkirim, 2xx) dan Vercel → **Logs** (`/api/payment-events` 200).
-5. Uji batal (→ REFUNDING; refund Xendit saat ini manual di engine: `AWAITING_MANUAL`) dan konfirmasi (→ RELEASED;
-   transfer sungguhan menunggu xenPlatform aktif).
+### B5. Deploy & cek
+1. Redeploy. Buka `https://<project>.vercel.app/api/health` → harus
+   `{"status":"UP","database":"postgres","databaseStatus":"UP","engineStatus":"UP",...}`.
+2. Login → pilih bengkel & layanan → **Buat booking** → **Bayar sekarang** → diarahkan ke halaman Xendit (test mode).
+3. Bayar dengan metode simulasi Xendit → kembali ke `/pembayaran/<id>?hasil=sukses` → *Memverifikasi…* →
+   **Pembayaran berhasil** (setelah event `order.paid` diterima, atau lewat fallback polling ke engine).
+4. **Demo Mode** → *Bengkel mulai kerjakan* → *Bengkel tandai selesai* (engine `/complete`, masa tahan 3 hari) →
+   **Pesanan diterima** (engine `/confirm`) → status *Selesai*.
+5. Skenario lain: batal sebelum servis dimulai (engine `/cancel` → refund; di Xendit refund masih manual →
+   status *Pengembalian dana diproses* sampai admin konfirmasi di engine), komplain → Demo Mode tolak/refund.
 
-### B8. Troubleshooting
-| Gejala | Penyebab |
+Di mode API asli, panel Demo **tidak** punya tombol "pembayaran berhasil/gagal/kedaluwarsa" — hasil bayar
+datang dari Xendit. Kedaluwarsa terjadi otomatis setelah `PAYMENT_EXPIRES_IN_SECONDS`.
+
+### B6. Menjalankan mode API asli di lokal
+```bash
+cp .env.example .env.local      # lalu isi:
+# NEXT_PUBLIC_API_MODE=real
+# PAYMENT_ENGINE_URL=http://localhost:8080
+# PAYMENT_ENGINE_API_KEY=<API key client di engine>
+# PAYMENT_ENGINE_WEBHOOK_SECRET=<webhook secret client>
+npm run dev
+```
+Tanpa `DATABASE_URL`, data disimpan di Postgres tertanam (PGlite) di folder `.data/` (di-ignore git).
+Event engine hanya sampai ke laptop jika webhook URL client engine mengarah ke alamat publik laptop (mis. ngrok
+ke port 3000); tanpa itu status tetap terbarui lewat polling ke engine.
+
+### B7. Troubleshooting
+| Gejala | Penyebab & solusi |
 |---|---|
-| `401` dari engine | `PAYMENT_ENGINE_API_KEY` ≠ `CLIENT_BENGKELIN_API_KEY`, atau `bengkelin` belum ada di `PAYMENT_CLIENTS` |
-| `fetch failed` / timeout ke engine | Engine/ngrok mati, atau URL salah; ngrok gratis kadang menampilkan halaman peringatan → tambahkan header `ngrok-skip-browser-warning: true` di klien server |
-| Status tetap PENDING setelah bayar | Event engine tidak sampai: cek `CLIENT_BENGKELIN_WEBHOOK_URL`, secret, dan log `/api/payment-events`; fallback sync tetap jalan |
-| `401 INVALID_SIGNATURE` di `/api/payment-events` | Signature dihitung dari body yang sudah di-parse; gunakan `await req.text()` (raw body) |
-| Env terbaca `undefined` | Lupa redeploy setelah menambah env, atau env hanya dicentang di Preview |
+| `/api/health` → `engineStatus: DOWN` | Engine/ngrok mati atau `PAYMENT_ENGINE_URL` salah |
+| Toast "Konfigurasi API key payment engine tidak valid" | `PAYMENT_ENGINE_API_KEY` ≠ `CLIENT_BENGKELIN_API_KEY`, atau `bengkelin` belum ada di `PAYMENT_CLIENTS` (restart engine setelah mengubah `.env`) |
+| `SERVER_NOT_CONFIGURED` | Env server belum diisi; pesan error menyebut nama env-nya |
+| `DATABASE_URL wajib diisi di Vercel` | Langkah B3 belum dilakukan |
+| Status tetap "Memverifikasi" lama | Event engine tidak sampai: cek `CLIENT_BENGKELIN_WEBHOOK_URL` & secret, dan Vercel → Logs `/api/payment-events`. Setelah ±1 menit server memanggil `/sync` ke engine sebagai cadangan |
+| `/api/payment-events` 401 `INVALID_SIGNATURE` | Secret di Vercel ≠ `CLIENT_BENGKELIN_WEBHOOK_SECRET` |
+| `/api/payment-events` 401 `STALE_TIMESTAMP` | Jam server engine meleset > 5 menit |
+| Halaman Xendit "Sorry, this wasn't supposed to happen" | Terlihat saat dibuka lewat browser otomatis/headless; buka di browser biasa. Jika tetap muncul, cek invoice di dashboard Xendit |
+| Error 409 `DUPLICATE_MERCHANT_ORDER_REF` | Nomor booking bentrok di engine (sangat jarang; kode booking acak). Buat booking baru |

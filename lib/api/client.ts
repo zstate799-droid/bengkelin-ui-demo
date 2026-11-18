@@ -38,7 +38,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     signal: opts.signal,
   });
-  const json = await res.json().catch(() => null);
+  const json = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     throw new ApiError(res.status, json?.code ?? `HTTP_${res.status}`, json?.detail ?? res.statusText, json);
   }

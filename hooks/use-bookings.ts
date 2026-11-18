@@ -22,10 +22,10 @@ export const useBooking = (id: string | undefined) =>
   });
 
 /** Payment status page: poll every 2s while PENDING (engine docs: never trust the redirect). */
-export const usePaymentStatus = (id: string | undefined) =>
+export const usePaymentStatus = (id: string | undefined, hasil?: string | null) =>
   useQuery({
-    queryKey: ["booking", id, "payment"],
-    queryFn: () => bookingService.paymentStatus(id!),
+    queryKey: ["booking", id, "payment", hasil ?? null],
+    queryFn: () => bookingService.paymentStatus(id!, hasil),
     enabled: !!id,
     refetchInterval: (q) => {
       const s = q.state.data?.payment?.status;

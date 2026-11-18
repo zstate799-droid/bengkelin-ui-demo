@@ -10,35 +10,39 @@ import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useBookings } from "@/hooks/use-bookings";
 import { ACTIVE_BOOKING_STATUSES } from "@/lib/constants/status";
-import { config } from "@/lib/config";
+import { config, isMock } from "@/lib/config";
 import { errorMessage } from "@/lib/utils/errors";
 import { formatRupiah } from "@/lib/utils/format";
-import { demoService } from "@/services/demo-service";
+import { type DemoAction, demoService } from "@/services/demo-service";
 import type { BookingDetail } from "@/types";
 
-type Action = { label: string; hint: string; run: () => Promise<void>; variant?: "default" | "outline" | "destructive" };
+type Action = { need: DemoAction; label: string; hint: string; run: () => Promise<void>; variant?: "default" | "outline" | "destructive" };
 
 function actionsFor(b: BookingDetail): Action[] {
+  return allActionsFor(b).filter((a) => demoService.supports.has(a.need));
+}
+
+function allActionsFor(b: BookingDetail): Action[] {
   const p = b.payment;
   switch (b.status) {
     case "AWAITING_PAYMENT":
-      if (!p) return [{ label: "Kedaluwarsakan", hint: "Booking belum dibayar", run: () => demoService.expire(b.id), variant: "outline" }];
+      if (!p) return [{ need: "expire", label: "Kedaluwarsakan", hint: "Booking belum dibayar", run: () => demoService.expire(b.id), variant: "outline" }];
       if (p.settleAt) return [];
       return [
-        { label: "Pembayaran berhasil", hint: "Webhook order.paid → HELD", run: () => demoService.markPaid(b.id) },
-        { label: "Pembayaran gagal", hint: "Percobaan ditolak, tetap PENDING", run: () => demoService.markFailed(b.id), variant: "outline" },
-        { label: "Kedaluwarsa", hint: "Event order.expired", run: () => demoService.expire(b.id), variant: "outline" },
+        { need: "markPaid", label: "Pembayaran berhasil", hint: "Webhook order.paid → HELD", run: () => demoService.markPaid(b.id) },
+        { need: "markFailed", label: "Pembayaran gagal", hint: "Percobaan ditolak, tetap PENDING", run: () => demoService.markFailed(b.id), variant: "outline" },
+        { need: "expire", label: "Kedaluwarsa", hint: "Event order.expired", run: () => demoService.expire(b.id), variant: "outline" },
       ];
     case "SCHEDULED":
-      return [{ label: "Bengkel mulai kerjakan", hint: "Aksi dari aplikasi mitra", run: () => demoService.startWork(b.id) }];
+      return [{ need: "startWork", label: "Bengkel mulai kerjakan", hint: "Aksi dari aplikasi mitra", run: () => demoService.startWork(b.id) }];
     case "IN_PROGRESS":
-      return [{ label: "Bengkel tandai selesai", hint: "Engine /complete · masa tahan 3 hari", run: () => demoService.completeWork(b.id) }];
+      return [{ need: "completeWork", label: "Bengkel tandai selesai", hint: "Engine /complete · masa tahan 3 hari", run: () => demoService.completeWork(b.id) }];
     case "WAITING_CONFIRMATION":
-      return [{ label: "Lewati masa tahan", hint: "Auto-release oleh engine", run: () => demoService.skipHold(b.id), variant: "outline" }];
+      return [{ need: "skipHold", label: "Lewati masa tahan", hint: "Auto-release oleh engine", run: () => demoService.skipHold(b.id), variant: "outline" }];
     case "DISPUTED":
       return [
-        { label: "Tolak komplain", hint: "refund_amount 0 → dana ke bengkel", run: () => demoService.resolveDispute(b.id, "RELEASE"), variant: "outline" },
-        { label: "Refund penuh", hint: "Komplain diterima → REFUNDED", run: () => demoService.resolveDispute(b.id, "REFUND") },
+        { need: "resolveDispute", label: "Tolak komplain", hint: "refund_amount 0 → dana ke bengkel", run: () => demoService.resolveDispute(b.id, "RELEASE"), variant: "outline" },
+        { need: "resolveDispute", label: "Refund penuh", hint: "Komplain diterima → REFUNDED", run: () => demoService.resolveDispute(b.id, "REFUND") },
       ];
     default:
       return [];
@@ -126,6 +130,12 @@ export function DemoPanel() {
                   {b.status === "AWAITING_PAYMENT" && !b.payment && (
                     <p className="text-xs text-muted-foreground">Tagihan belum dibuat — tekan “Bayar” di checkout.</p>
                   )}
+                  {!isMock && b.status === "AWAITING_PAYMENT" && b.payment && (
+                    <p className="text-xs text-muted-foreground">Mode API asli: bayar di halaman Xendit (test mode) lewat tombol “Lanjutkan pembayaran”.</p>
+                  )}
+                  {!isMock && b.status === "WAITING_CONFIRMATION" && (
+                    <p className="text-xs text-muted-foreground">Dana dirilis otomatis oleh engine setelah masa tahan, atau saat customer konfirmasi.</p>
+                  )}
                   <div className="grid gap-2">
                     {actions.map((a) => {
                       const key = `${b.id}:${a.label}`;
@@ -155,7 +165,9 @@ export function DemoPanel() {
                 <RotateCcw /> Reset data demo
               </Button>
               <p className="mt-2 text-xs text-muted-foreground">
-                Mengembalikan pesanan & kendaraan ke data awal. Login tetap tersimpan.
+                {isMock
+                  ? "Mengembalikan pesanan & kendaraan ke data awal. Login tetap tersimpan."
+                  : "Menghapus pesanan & kendaraan demo di database Bengkelin. Order di payment engine tetap tersimpan."}
               </p>
             </div>
           </div>

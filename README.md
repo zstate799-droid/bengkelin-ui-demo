@@ -3,8 +3,9 @@
 Demo web responsif aplikasi **Bengkelin**: cari bengkel, booking servis, bayar dengan dana
 diamankan (escrow via Zerostate Payment Engine), dan pantau pengerjaan sampai selesai.
 
-> Aplikasi demo. Semua data berjalan di browser lewat mock layer, jadi tidak butuh backend.
-> Status integrasi per fitur: [`docs/DEMO_API_STATUS.md`](docs/DEMO_API_STATUS.md).
+> Dua mode: **mock** (default, semua berjalan di browser, tanpa backend) dan **real** (server Bengkelin di
+> `app/api/*` + Postgres, terhubung ke Zerostate Payment Engine → Xendit test mode).
+> Status per fitur: [`docs/DEMO_API_STATUS.md`](docs/DEMO_API_STATUS.md).
 
 ## Menjalankan
 
@@ -14,6 +15,10 @@ npm run dev          # http://localhost:3000
 ```
 
 Build produksi: `npm run build && npm start`. Konfigurasi opsional: salin `.env.example` ke `.env.local`.
+
+**Mode API asli** (butuh Payment Engine berjalan): isi `.env.local` sesuai `.env.example`
+(`NEXT_PUBLIC_API_MODE=real`, `PAYMENT_ENGINE_URL`, `PAYMENT_ENGINE_API_KEY`, `PAYMENT_ENGINE_WEBHOOK_SECRET`).
+Tanpa `DATABASE_URL`, data lokal disimpan di Postgres tertanam (PGlite) di `.data/`. Cek koneksi: `/api/health`.
 
 Deploy ke Vercel dan integrasi ke Payment Engine: [`docs/DEPLOY_VERCEL.md`](docs/DEPLOY_VERCEL.md).
 
@@ -50,6 +55,8 @@ TanStack Query · Zustand · React Hook Form + Zod · Sonner.
 
 ```
 app/
+  api/               server Bengkelin (mode real): bookings, pay, payment status, cancel/confirm/disputes,
+                     payment-events (webhook engine), demo actions, health
   (main)/            halaman ber-login: beranda, bengkel, booking/baru, checkout, pembayaran, pesanan, kendaraan, profil
   login/             login demo
   bayar/[orderId]/   [SIMULATED] pengganti halaman Xendit Checkout
@@ -60,7 +67,8 @@ components/
 hooks/               TanStack Query hooks (fetching, polling, mutation)
 services/            satu-satunya titik ganti mock ↔ API asli (interface per domain)
 mocks/               data demo, "database" localStorage, lifecycle status, handler mock
-lib/                 api client, config env, konstanta status, format Rupiah/WIB
+lib/                 api client, config env, konstanta status, format Rupiah/WIB, katalog statis
+lib/server/          server-only: klien Payment Engine, database (Postgres/PGlite), use-case booking
 store/               sesi login demo (Zustand)
 types/               tipe domain (objek payment meniru order Payment Engine)
 docs/                DEMO_API_STATUS.md
@@ -77,7 +85,8 @@ Frontend ──► Backend Bengkelin ──► Zerostate Payment Engine ──�
 
 - Frontend **tidak pernah** memanggil Payment Engine (API key engine = rahasia server).
 - Status bayar selalu diambil dari backend (polling), bukan dari redirect sukses.
-- Di demo, kotak "Backend Bengkelin" diperankan oleh `mocks/handlers.ts`.
+- Mode real: "Backend Bengkelin" = Route Handler `app/api/*` (server-only, memegang API key engine).
+- Mode mock: perannya dimainkan `mocks/handlers.ts` di browser.
 
 ## Desain
 

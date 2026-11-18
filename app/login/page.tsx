@@ -11,7 +11,7 @@ import { Logo } from "@/components/shared/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DEMO_PASSWORD, DEMO_USER } from "@/mocks/data";
+import { DEMO_PASSWORD, DEMO_USER } from "@/lib/catalog/data";
 import { errorMessage } from "@/lib/utils/errors";
 import { authService } from "@/services/auth-service";
 import { useAuth } from "@/store/auth-store";

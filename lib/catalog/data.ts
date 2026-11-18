@@ -1,5 +1,5 @@
 /**
- * [MOCK] Static demo catalog: workshops, services, mechanics, categories.
+ * [STATIC] Demo catalog (workshops, services, mechanics, categories) — used by both mock and real mode.
  * TODO(BACKEND): Replace with workshop catalog endpoints (see docs/DEMO_API_STATUS.md).
  */
 import type { Mechanic, ServiceCategory, User, Vehicle, Workshop, WorkshopService } from "@/types";

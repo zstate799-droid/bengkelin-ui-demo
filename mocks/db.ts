@@ -11,7 +11,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { Booking, PaymentInfo, Vehicle } from "@/types";
 import { previewCustomerFee } from "@/lib/constants/status";
-import { DEMO_USER, SEED_VEHICLES, SERVICES } from "./data";
+import { DEMO_USER, SEED_VEHICLES, SERVICES } from "@/lib/catalog/data";
 
 interface MockDbState {
   vehicles: Vehicle[];
