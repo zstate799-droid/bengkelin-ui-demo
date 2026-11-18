@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { browserStorage } from "@/lib/utils/browser-storage";
 import type { User } from "@/types";
 
 // [SIMULATED] Client-side session for the demo login.
@@ -19,6 +20,6 @@ export const useAuth = create<AuthState>()(
       setUser: (user) => set({ user }),
       logout: () => set({ user: null }),
     }),
-    { name: "bengkelin-demo-auth", storage: createJSONStorage(() => localStorage) },
+    { name: "bengkelin-demo-auth", storage: createJSONStorage(browserStorage) },
   ),
 );

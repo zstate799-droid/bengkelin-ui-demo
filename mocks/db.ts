@@ -9,6 +9,7 @@
  */
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { browserStorage } from "@/lib/utils/browser-storage";
 import type { Booking, PaymentInfo, Vehicle } from "@/types";
 import { previewCustomerFee } from "@/lib/constants/status";
 import { DEMO_USER, SEED_VEHICLES, SERVICES } from "@/lib/catalog/data";
@@ -177,7 +178,7 @@ export const useMockDb = create<MockDbState>()(
     {
       name: "bengkelin-demo-db",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(browserStorage),
       partialize: (s) => ({ vehicles: s.vehicles, bookings: s.bookings, seq: s.seq }),
     },
   ),
