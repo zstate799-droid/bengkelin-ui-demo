@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Client-side demo (all data via the client service layer), so Cache Components /
+  // partial prefetching are off: they keep stale client state alive across navigations.
   turbopack: {
     rules: {
       "*.css": {
